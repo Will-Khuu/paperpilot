@@ -28,6 +28,32 @@ by side, and generate summaries. Every claim in an answer links back to the page
   automatically when the papers change. Repeat questions return in about 0.02 s instead of 3 s.
 - **Production deployment** with password sign-in, an owner role for uploads, and daily usage limits that cap API cost.
 
+## Evaluation
+
+I wrote a 20-question retrieval benchmark (`eval/questions.json`) with a gold page and answer phrase for each question,
+spread across five types: exact fact, paraphrase, table number, concept, and who/relation. `step5_eval.py` scores
+retrieval alone, with no LLM, so a bad answer can be traced to either search or generation.
+
+Results on *Attention Is All You Need* (answer phrase found in the top *k* chunks):
+
+| Hit@1 | Hit@5 | Hit@10 |
+| --- | --- | --- |
+| 60% | 95% | 100% |
+
+I used the benchmark to test alternatives against this baseline. Each had to clear a success bar set before the run
+(+2 questions at rank 1, nothing lost from the top 5).
+
+| Experiment | Hit@1 / Hit@5 / Hit@10 (of 20) | Outcome |
+| --- | --- | --- |
+| Baseline (PyMuPDF, heading-aware chunks, vector search) | 12 / 19 / 20 | |
+| Chunk size and overlap sweep (12 settings) | rank-1 hits ranged 6-11, no trend | Chunking isn't the bottleneck |
+| Hybrid BM25 + embeddings (reciprocal rank fusion) | 13 / 19 / 19 | Fixed one paraphrase, broke a synonym question; kept as an option |
+| Unstructured parser (`fast` / `hi_res`) | 11 / 17 / 19 and 9 / 17 / 18 | Mixed footnotes into body text; PyMuPDF kept |
+| LangChain loader, splitter and Chroma wrapper | 9 / 12 / 18 (defaults), 9 / 18 / 20 (sized to match) | Default chunks exceed the embedding model's 256-token limit |
+
+The questions were written with the paper in hand, so absolute numbers are optimistic. The comparisons between
+pipelines are the useful part.
+
 ## Architecture
 
 ```mermaid
@@ -67,32 +93,6 @@ Each stage is a plain function with a simple input and output, so any piece can 
 | Notes and cache | `step10_notes.py`, `step11_cache.py` | SQLite notes with Markdown export; exact-match answer cache. |
 | API | `step7_api.py`, `auth.py`, `deploy.py` | FastAPI endpoints, signed-cookie auth, usage limits, uploads. |
 | Web app | `web/` | Next.js frontend: chat, compare, summaries, notes, paper library. |
-
-## Evaluation
-
-I wrote a 20-question retrieval benchmark (`eval/questions.json`) with a gold page and answer phrase for each question,
-spread across five types: exact fact, paraphrase, table number, concept, and who/relation. `step5_eval.py` scores
-retrieval alone, with no LLM, so a bad answer can be traced to either search or generation.
-
-Results on *Attention Is All You Need* (answer phrase found in the top *k* chunks):
-
-| Hit@1 | Hit@5 | Hit@10 |
-| --- | --- | --- |
-| 60% | 95% | 100% |
-
-I used the benchmark to test alternatives against this baseline. Each had to clear a success bar set before the run
-(+2 questions at rank 1, nothing lost from the top 5).
-
-| Experiment | Hit@1 / Hit@5 / Hit@10 (of 20) | Outcome |
-| --- | --- | --- |
-| Baseline (PyMuPDF, heading-aware chunks, vector search) | 12 / 19 / 20 | |
-| Chunk size and overlap sweep (12 settings) | rank-1 hits ranged 6-11, no trend | Chunking isn't the bottleneck |
-| Hybrid BM25 + embeddings (reciprocal rank fusion) | 13 / 19 / 19 | Fixed one paraphrase, broke a synonym question; kept as an option |
-| Unstructured parser (`fast` / `hi_res`) | 11 / 17 / 19 and 9 / 17 / 18 | Mixed footnotes into body text; PyMuPDF kept |
-| LangChain loader, splitter and Chroma wrapper | 9 / 12 / 18 (defaults), 9 / 18 / 20 (sized to match) | Default chunks exceed the embedding model's 256-token limit |
-
-The questions were written with the paper in hand, so absolute numbers are optimistic. The comparisons between
-pipelines are the useful part.
 
 ## Design decisions
 
